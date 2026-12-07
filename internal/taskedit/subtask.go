@@ -40,7 +40,7 @@ func subtaskStatusId(s string) (int, error) {
 
 func checkHours(name string, v *float64) error {
 	if v != nil && *v < 0 {
-		return fmt.Errorf("%v cannot be negative", name)
+		return fmt.Errorf("%v hours cannot be negative", name)
 	}
 	return nil
 }
@@ -64,7 +64,7 @@ func (e *Editor) CreateSubtask(taskRef string, in SubtaskInput) (*SubtaskResult,
 	if title == "" {
 		return nil, errors.New("the subtask needs a title")
 	}
-	if err := errors.Join(checkHours("estimated_hours", in.EstimatedHours), checkHours("spent_hours", in.SpentHours)); err != nil {
+	if err := errors.Join(checkHours("estimated", in.EstimatedHours), checkHours("spent", in.SpentHours)); err != nil {
 		return nil, err
 	}
 	p := kanboard.KbCreateSubtaskParams{Title: title}
@@ -101,9 +101,9 @@ func (e *Editor) CreateSubtask(taskRef string, in SubtaskInput) (*SubtaskResult,
 // UpdateSubtask changes the given fields of a subtask of the task.
 func (e *Editor) UpdateSubtask(taskRef string, subtaskId int, in SubtaskInput) (*SubtaskResult, error) {
 	if in.Title == "" && in.Assignee == "" && in.Status == "" && in.EstimatedHours == nil && in.SpentHours == nil {
-		return nil, errors.New("give at least one of title, assignee, status, estimated_hours, spent_hours")
+		return nil, errors.New("give at least one thing to change: title, assignee, status, estimated or spent hours")
 	}
-	if err := errors.Join(checkHours("estimated_hours", in.EstimatedHours), checkHours("spent_hours", in.SpentHours)); err != nil {
+	if err := errors.Join(checkHours("estimated", in.EstimatedHours), checkHours("spent", in.SpentHours)); err != nil {
 		return nil, err
 	}
 	p := kanboard.KbUpdateSubtaskParams{Id: subtaskId, TimeEstimated: in.EstimatedHours, TimeSpent: in.SpentHours}

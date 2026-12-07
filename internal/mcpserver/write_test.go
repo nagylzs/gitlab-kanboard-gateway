@@ -433,7 +433,7 @@ func TestSubtasksRefused(t *testing.T) {
 		// a subtask of another task (or none) is never changed or removed
 		{"update_subtask", map[string]any{"task": "3", "subtask_id": 11, "status": "done"}, "task 3 has no subtask 11"},
 		{"remove_subtask", map[string]any{"task": "3", "subtask_id": 11}, "task 3 has no subtask 11"},
-		{"update_subtask", map[string]any{"task": "1", "subtask_id": 11}, "give at least one of"},
+		{"update_subtask", map[string]any{"task": "1", "subtask_id": 11}, "give at least one thing to change"},
 		{"update_subtask", map[string]any{"task": "1", "subtask_id": 11, "status": "finished"}, "unknown subtask status"},
 		{"create_subtask", map[string]any{"task": "1", "title": "x", "assignee": "nope"}, "no project member matches"},
 		{"create_subtask", map[string]any{"task": "1", "title": "x", "spent_hours": -1}, "cannot be negative"},

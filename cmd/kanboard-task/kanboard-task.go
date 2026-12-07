@@ -54,19 +54,22 @@ type opts struct {
 	UploadDir        string   `long:"upload-dir" description:"upload reads files only below DIR (default: the current directory)" value-name:"DIR"`
 	MaxUploadBytes   int64    `long:"max-upload-bytes" description:"upload refuses larger files (0 = no limit)" default:"10485760"`
 
-	CreateTask  createTaskCmd  `command:"create-task" description:"Create a task (needs --writable)"`
-	Comment     commentCmd     `command:"comment" description:"Comment on a task (needs --writable)"`
-	EditComment editCommentCmd `command:"edit-comment" description:"Replace the text of a signed comment of this user (needs --writable)"`
-	Upload      uploadCmd      `command:"upload" description:"Attach files to a task, with a comment (needs --writable)"`
-	Link        linkCmd        `command:"link" description:"Link two tasks: TASK RELATION OTHER_TASK (needs --writable)"`
-	Unlink      unlinkCmd      `command:"unlink" description:"Remove an internal link of a task (needs --writable)"`
-	AddUrl      addUrlCmd      `command:"add-url" description:"Attach a URL to a task (needs --writable)"`
-	RemoveUrl   unlinkCmd      `command:"remove-url" description:"Remove an external link of a task (needs --writable)"`
-	Assign      assignCmd      `command:"assign" description:"Change the assignee, group or other assignees of a task (needs --writable)"`
-	SetColor    colorCmd       `command:"color" description:"Set the color of a task (needs --writable)"`
-	Move        moveCmd        `command:"move" description:"Move a task to another column, swimlane or position (needs --writable)"`
-	Close       taskCmd        `command:"close" description:"Close a task (needs --writable)"`
-	Open        taskCmd        `command:"open" description:"Reopen a task (needs --writable)"`
+	CreateTask    createTaskCmd  `command:"create-task" description:"Create a task (needs --writable)"`
+	Comment       commentCmd     `command:"comment" description:"Comment on a task (needs --writable)"`
+	EditComment   editCommentCmd `command:"edit-comment" description:"Replace the text of a signed comment of this user (needs --writable)"`
+	Upload        uploadCmd      `command:"upload" description:"Attach files to a task, with a comment (needs --writable)"`
+	Link          linkCmd        `command:"link" description:"Link two tasks: TASK RELATION OTHER_TASK (needs --writable)"`
+	Unlink        unlinkCmd      `command:"unlink" description:"Remove an internal link of a task (needs --writable)"`
+	AddUrl        addUrlCmd      `command:"add-url" description:"Attach a URL to a task (needs --writable)"`
+	RemoveUrl     unlinkCmd      `command:"remove-url" description:"Remove an external link of a task (needs --writable)"`
+	Assign        assignCmd      `command:"assign" description:"Change the assignee, group or other assignees of a task (needs --writable)"`
+	SetColor      colorCmd       `command:"color" description:"Set the color of a task (needs --writable)"`
+	Move          moveCmd        `command:"move" description:"Move a task to another column, swimlane or position (needs --writable)"`
+	Close         taskCmd        `command:"close" description:"Close a task (needs --writable)"`
+	Open          taskCmd        `command:"open" description:"Reopen a task (needs --writable)"`
+	AddSubtask    addSubtaskCmd  `command:"add-subtask" description:"Add a subtask to a task (needs --writable)"`
+	EditSubtask   editSubtaskCmd `command:"edit-subtask" description:"Change a subtask of a task (needs --writable)"`
+	RemoveSubtask subtaskIdCmd   `command:"remove-subtask" description:"Remove a subtask of a task (needs --writable)"`
 }
 
 // textOpts is the text of a comment or description: given directly or read from a
@@ -184,6 +187,41 @@ type moveCmd struct {
 	Args     struct {
 		Task string `positional-arg-name:"TASK"`
 	} `positional-args:"yes" required:"yes"`
+}
+
+type subtaskFields struct {
+	Assignee  string   `long:"assignee" description:"me, user id, name or username of a project member; nobody removes it"`
+	Status    string   `long:"status" description:"todo, in_progress or done"`
+	Estimated *float64 `long:"estimated" description:"Estimated time in hours" value-name:"HOURS"`
+	Spent     *float64 `long:"spent" description:"Time spent in hours" value-name:"HOURS"`
+}
+
+type addSubtaskCmd struct {
+	subtaskFields
+	Args struct {
+		Task  string `positional-arg-name:"TASK"`
+		Title string `positional-arg-name:"TITLE"`
+	} `positional-args:"yes" required:"yes"`
+}
+
+type editSubtaskCmd struct {
+	subtaskFields
+	Title string `long:"title" description:"New title"`
+	Args  struct {
+		Task      string `positional-arg-name:"TASK"`
+		SubtaskId int    `positional-arg-name:"SUBTASK_ID"`
+	} `positional-args:"yes" required:"yes"`
+}
+
+type subtaskIdCmd struct {
+	Args struct {
+		Task      string `positional-arg-name:"TASK"`
+		SubtaskId int    `positional-arg-name:"SUBTASK_ID"`
+	} `positional-args:"yes" required:"yes"`
+}
+
+func (f subtaskFields) input(title string) taskedit.SubtaskInput {
+	return taskedit.SubtaskInput{Title: title, Assignee: f.Assignee, Status: f.Status, EstimatedHours: f.Estimated, SpentHours: f.Spent}
 }
 
 type taskCmd struct {
@@ -451,6 +489,14 @@ func runCommand(o opts, name string) int {
 		res, err = ed.CloseTask(o.Close.Args.Task)
 	case "open":
 		res, err = ed.OpenTask(o.Open.Args.Task)
+	case "add-subtask":
+		c := o.AddSubtask
+		res, err = ed.CreateSubtask(c.Args.Task, c.input(c.Args.Title))
+	case "edit-subtask":
+		c := o.EditSubtask
+		res, err = ed.UpdateSubtask(c.Args.Task, c.Args.SubtaskId, c.input(c.Title))
+	case "remove-subtask":
+		res, err = ed.RemoveSubtask(o.RemoveSubtask.Args.Task, o.RemoveSubtask.Args.SubtaskId)
 	default:
 		panic("unknown command " + name)
 	}
@@ -615,9 +661,14 @@ COMMANDS (change Kanboard; only with -w/--writable)
   color TASK COLOR                  e.g. color 12 red, color 12 "deep orange"
   move TASK [--column C] [--swimlane S] [--position N]   (1 = top, default: bottom)
   close TASK, open TASK
+  add-subtask TASK TITLE [--assignee U] [--status S] [--estimated H] [--spent H]
+  edit-subtask TASK SUBTASK_ID [--title T] [--assignee U|nobody] [--status S]
+              [--estimated H] [--spent H]       S: todo, in_progress, done
+  remove-subtask TASK SUBTASK_ID     SUBTASK_ID from the task's subtasks
 
   Each prints a JSON object about the result (ids, the stored text, the task's
-  column and status). Nothing deletes a task, a comment or an attachment.
+  column and status). Nothing deletes a task, a comment or an attachment;
+  unlink, remove-url and remove-subtask remove only one that belongs to TASK.
   --text-file - reads the text from stdin.
 
   Projects, columns, swimlanes, categories and users are given by id or name

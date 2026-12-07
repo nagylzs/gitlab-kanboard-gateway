@@ -13,7 +13,8 @@ Three Go binaries sharing one config file and one Kanboard JSON-RPC client, no d
 - **`kanboard-task`** (CLI): dumps one or more tasks as agent-friendly JSON (description, comments,
   attachments, subtasks, links, resolved names). Built for AI agents that need to read tickets. With
   `-w/--writable` its go-flags subcommands (`create-task`, `comment`, `edit-comment`, `upload`, `link`,
-  `unlink`, `add-url`, `remove-url`, `assign`, `color`, `move`, `close`, `open`) change Kanboard; without it, it must never call
+  `unlink`, `add-url`, `remove-url`, `assign`, `color`, `move`, `close`, `open`, `add-subtask`, `edit-subtask`,
+  `remove-subtask`) change Kanboard; without it, it must never call
   a Kanboard procedure that modifies data.
 - **`kanboard-mcp`** (MCP server over stdio): the same data as MCP tools `get_task` (with `fields`
   and `max_comments`), `search_tasks`, `get_attachment`, `download_attachments` and `list_task_colors`. Same read-only rule as
