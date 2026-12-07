@@ -50,6 +50,7 @@ type opts struct {
 	Colors           bool     `long:"colors" description:"List the colors a task can have instead of dumping TASKs"`
 	Writable         bool     `short:"w" long:"writable" description:"Allow the commands that change Kanboard (see --info)"`
 	Signature        string   `long:"signature" description:"Sign descriptions and comments written by the commands with \"created by TEXT\" (default: no signature)" value-name:"TEXT"`
+	Actor            string   `long:"actor" description:"With the application token (Username: jsonrpc): the Kanboard user the writes are made for, sent in the X-Kanboard-Actor header (the CommentFilter plugin shows moves and assignee changes under this name)" value-name:"USERNAME"`
 	UploadDir        string   `long:"upload-dir" description:"upload reads files only below DIR (default: the current directory)" value-name:"DIR"`
 	MaxUploadBytes   int64    `long:"max-upload-bytes" description:"upload refuses larger files (0 = no limit)" default:"10485760"`
 
@@ -378,6 +379,11 @@ func runCommand(o opts, name string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitUsage
 	}
+	if err := config.ValidateActor(o.Actor); err != nil {
+		fmt.Fprintf(os.Stderr, "error: --actor: %v\n", err)
+		return exitUsage
+	}
+	cfg.Actor = o.Actor
 	ed := taskedit.NewEditor(*cfg, taskedit.Options{Signature: o.Signature, UploadDir: uploadDir, MaxUploadBytes: o.MaxUploadBytes})
 
 	var res any

@@ -42,3 +42,28 @@ func TestRpcAnswerAfterPhpNotice(t *testing.T) {
 		})
 	}
 }
+
+func TestActorHeader(t *testing.T) {
+	cases := []struct {
+		name, username, actor, want string
+	}{
+		{"app token", config.AppTokenUsername, "nagy.laszlo.zsolt", "nagy.laszlo.zsolt"},
+		{"app token without actor", config.AppTokenUsername, "", ""},
+		// A user login acts as that user; the header would only be confusing.
+		{"user login", "someone", "nagy.laszlo.zsolt", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := "unset"
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.Header.Get(config.ActorHeader)
+				fmt.Fprint(w, `{"jsonrpc":"2.0","result":1,"id":1}`)
+			}))
+			defer srv.Close()
+			_, err := CreateTask(config.KanboardConfig{ApiUrl: srv.URL, Username: c.username, Actor: c.actor}, KbCreateTaskParams{Title: "x", ProjectId: 1})
+			if err != nil || got != c.want {
+				t.Errorf("header %q, error %v; want %q", got, err, c.want)
+			}
+		})
+	}
+}

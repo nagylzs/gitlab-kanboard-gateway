@@ -34,6 +34,8 @@ type KanboardConfig struct {
 	UserId                   int      `yaml:"UserId"`
 	MinRefreshIntervalString string   `yaml:"MinRefreshInterval"`
 	DefRefreshIntervalString string   `yaml:"DefRefreshInterval"`
+	// Actor: with the application token, the Kanboard user the writes are made for (--actor).
+	Actor string `yaml:"-"`
 
 	TaskRefPatterns    []*regexp.Regexp
 	RefPatterns        []*regexp.Regexp
@@ -44,6 +46,21 @@ type KanboardConfig struct {
 // AppTokenUsername is the API username that goes with the application-wide API token
 // (Settings → API). That token bypasses every permission check.
 const AppTokenUsername = "jsonrpc"
+
+// ActorHeader carries the Kanboard username the application-token calls are made for
+// (--actor). Kanboard itself ignores it; the CommentFilter plugin shows the column moves
+// and assignee changes of such calls under this user instead of "automatic".
+const ActorHeader = "X-Kanboard-Actor"
+
+var actorPattern = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,50}$`)
+
+// ValidateActor accepts an empty value or a plain Kanboard username.
+func ValidateActor(actor string) error {
+	if actor != "" && !actorPattern.MatchString(actor) {
+		return fmt.Errorf("%q is not a Kanboard username (letters, digits, . _ @ -, at most 50)", actor)
+	}
+	return nil
+}
 
 // IsUserAuth reports whether the API logs in as a Kanboard user (with a personal access
 // token or password) instead of using the application token. Such a login gets that

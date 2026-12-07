@@ -378,6 +378,11 @@ claude mcp add kanboard -- /path/to/kanboard-mcp --writable --signature Claude /
   horizontal rule and *created by Claude*; an edited comment says *created by Claude, modified by Claude*.
   Readers can then tell the agent's text from the account owner's, even though Kanboard shows the same
   author for both.
+* **Actor.** With the application token every change is made by no user, so Kanboard cannot show who
+  moved a task. `--actor USERNAME` sends that Kanboard username in an `X-Kanboard-Actor` header with each
+  call (only with the application token; a user login is that user already). Kanboard ignores it; the
+  CommentFilter plugin (`kanboard-comment-filter`, 1.4.0+) shows the column moves and assignee changes of
+  these calls under that user instead of "automatic".
 * **Editing comments** is limited to comments of the same Kanboard user that carry a signature footer, so a
   comment someone wrote by hand is never changed. Without `--signature` the two cannot be told apart, so
   editing is refused.

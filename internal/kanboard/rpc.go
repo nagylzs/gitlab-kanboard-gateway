@@ -66,6 +66,10 @@ func WebClientRpcCall[REQ any, RESP any](kbCfg config.KanboardConfig, req REQ, r
 		return err
 	}
 	httpReq.SetBasicAuth(kbCfg.Username, kbCfg.Password)
+	if kbCfg.Actor != "" && !kbCfg.IsUserAuth() {
+		// A user login is that user already; only the application token needs it.
+		httpReq.Header.Set(config.ActorHeader, kbCfg.Actor)
+	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(httpReq)
 	if err != nil {

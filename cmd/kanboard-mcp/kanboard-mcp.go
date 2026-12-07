@@ -37,6 +37,7 @@ type opts struct {
 	MaxDownloadBytes   int64  `long:"max-download-bytes" description:"download_attachments skips larger files (0 = no limit)" default:"20971520"`
 	Writable           bool   `short:"w" long:"writable" description:"Also offer the tools that change Kanboard (create tasks, comments, uploads, links, move, close)"`
 	Signature          string `long:"signature" description:"With --writable: sign descriptions and comments written by the agent with \"created by TEXT\" (default: no signature)" value-name:"TEXT"`
+	Actor              string `long:"actor" description:"With the application token (Username: jsonrpc): the Kanboard user the writes are made for, sent in the X-Kanboard-Actor header (the CommentFilter plugin shows moves and assignee changes under this name)" value-name:"USERNAME"`
 	UploadDir          string `long:"upload-dir" description:"With --writable: upload_files reads files only below DIR (default: kanboard-mcp/uploads in the user cache directory)" value-name:"DIR"`
 	MaxUploadBytes     int64  `long:"max-upload-bytes" description:"With --writable: upload_files refuses larger files (0 = no limit)" default:"10485760"`
 	Verbose            bool   `short:"v" long:"verbose" description:"Verbose loglevel (logs go to stderr)"`
@@ -98,6 +99,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "error: --signature: %v\n", err)
 		os.Exit(exitUsage)
 	}
+	if err := config.ValidateActor(o.Actor); err != nil {
+		fmt.Fprintf(os.Stderr, "error: --actor: %v\n", err)
+		os.Exit(exitUsage)
+	}
+	cfg.Actor = o.Actor
 	downloadDir, err := resolveCacheDir(o.DownloadDir, "attachments")
 	if err != nil {
 		// download_attachments reports the missing directory; the other tools still work.
