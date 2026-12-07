@@ -192,13 +192,7 @@ func (d *Dumper) Dump(taskId int) (*TaskDocument, error) {
 			warn("getAllSubtasks", err)
 		} else {
 			for _, st := range subtasks {
-				doc.Subtasks = append(doc.Subtasks, Subtask{
-					Id:           st.Id,
-					Title:        st.Title,
-					Status:       subtaskStatus(st.Status),
-					Assignee:     userFromParts(st.UserId, st.Username, st.Name),
-					TimeTracking: TimeTracking{SpentHours: st.TimeSpent, EstimatedHours: st.TimeEstimated},
-				})
+				doc.Subtasks = append(doc.Subtasks, SubtaskFrom(st))
 			}
 		}
 	}
@@ -427,6 +421,17 @@ func openClosed(isActive bool) string {
 		return "open"
 	}
 	return "closed"
+}
+
+// SubtaskFrom converts a subtask of getAllSubtasks (it has the assignee's names).
+func SubtaskFrom(st kanboard.KbResponseSubtask) Subtask {
+	return Subtask{
+		Id:           st.Id,
+		Title:        st.Title,
+		Status:       subtaskStatus(st.Status),
+		Assignee:     userFromParts(st.UserId, st.Username, st.Name),
+		TimeTracking: TimeTracking{SpentHours: st.TimeSpent, EstimatedHours: st.TimeEstimated},
+	}
 }
 
 func subtaskStatus(s int) string {

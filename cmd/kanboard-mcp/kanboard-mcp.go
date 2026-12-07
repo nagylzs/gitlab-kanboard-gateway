@@ -287,6 +287,12 @@ TOOLS THAT CHANGE KANBOARD (only with -w/--writable)
   remove_external_link  task, link_id   (an id from get_task's external_links)
   move_task       task; column, swimlane, position (1 = top, default: bottom)
   close_task, open_task   task
+  create_subtask  task, title; assignee, status (todo, in_progress, done),
+                  estimated_hours, spent_hours
+  update_subtask  task, subtask_id; the fields to change (assignee nobody
+                  removes the assignee)
+  remove_subtask  task, subtask_id   (an id from get_task's subtasks; only a
+                  subtask of that task)
   Each returns a short JSON object about the result (ids, the stored text).
 
   Errors (task not found, no access, bad arguments) are returned as tool errors

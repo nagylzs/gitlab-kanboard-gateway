@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nagylzs/gitlab-kanboard-gateway/internal/config"
@@ -11,7 +12,8 @@ import (
 )
 
 // The tools in this file change Kanboard. They are added only with Options.Writable.
-// None of them deletes a task, a comment or an attachment.
+// None of them deletes a task, a comment or an attachment; remove_* removes a link or a
+// subtask, and only one that belongs to the given task.
 
 const writableInstructions = `Access to a Kanboard server, reading and changing tasks.
 Reading:
@@ -27,7 +29,8 @@ Changing (in the name of the Kanboard user of this server; descriptions and comm
 - add_task_link, remove_task_link: links between tasks ("blocks", "relates to", ...).
 - add_external_link, remove_external_link: URLs attached to a task.
 - move_task, close_task, open_task: column, swimlane, position, status.
-Comment and link ids are in get_task's output. Change only what you were asked to change.`
+- create_subtask, update_subtask, remove_subtask: subtasks of a task (title, assignee, status, hours).
+Comment, link and subtask ids are in get_task's output. Change only what you were asked to change.`
 
 var (
 	// Adds something new; never changes or removes what is there.
@@ -55,6 +58,9 @@ func addWriteTools(s *mcp.Server, cfg config.KanboardConfig, opts Options) {
 	mcp.AddTool(s, assignTaskTool(), w.assignTask)
 	mcp.AddTool(s, setTaskColorTool(), w.setTaskColor)
 	mcp.AddTool(s, moveTaskTool(), w.moveTask)
+	mcp.AddTool(s, createSubtaskTool(), w.createSubtask)
+	mcp.AddTool(s, updateSubtaskTool(), w.updateSubtask)
+	mcp.AddTool(s, removeSubtaskTool(), w.removeSubtask)
 	mcp.AddTool(s, setStatusTool("close_task", "Close a Kanboard task", "Closes a task (it stays where it is on the board). "+
 		"Closing a closed task changes nothing."), w.closeTask)
 	mcp.AddTool(s, setStatusTool("open_task", "Reopen a Kanboard task", "Reopens a closed task. "+
@@ -403,4 +409,83 @@ func (w *writeTools) closeTask(_ context.Context, _ *mcp.CallToolRequest, in tas
 func (w *writeTools) openTask(_ context.Context, _ *mcp.CallToolRequest, in taskInput) (*mcp.CallToolResult, any, error) {
 	res, err := w.ed.OpenTask(in.Task)
 	return done("open_task", res, err)
+}
+
+// --- subtasks ---
+
+const subtaskResultText = `Returns a JSON object: task_id, id, title, status (todo, in_progress, done), assignee, time_tracking.`
+
+type createSubtaskInput struct {
+	Task           string   `json:"task" jsonschema:"Task id (123), #KB123 reference or task URL"`
+	Title          string   `json:"title" jsonschema:"Subtask title"`
+	Assignee       string   `json:"assignee,omitempty" jsonschema:"me, a user id, name or username of a project member (default: nobody)"`
+	Status         string   `json:"status,omitempty" jsonschema:"todo, in_progress or done (default: todo)"`
+	EstimatedHours *float64 `json:"estimated_hours,omitempty" jsonschema:"Estimated time in hours"`
+	SpentHours     *float64 `json:"spent_hours,omitempty" jsonschema:"Time spent in hours"`
+}
+
+func createSubtaskTool() *mcp.Tool {
+	schema := mustSchema[createSubtaskInput]()
+	schema.Properties["title"].MinLength = ptr(1)
+	return &mcp.Tool{
+		Name:        "create_subtask",
+		Title:       "Add a subtask to a Kanboard task",
+		Description: `Adds a subtask to the end of the task's subtask list. ` + subtaskResultText,
+		InputSchema: schema,
+		Annotations: additive,
+	}
+}
+
+func (w *writeTools) createSubtask(_ context.Context, _ *mcp.CallToolRequest, in createSubtaskInput) (*mcp.CallToolResult, any, error) {
+	res, err := w.ed.CreateSubtask(in.Task, taskedit.SubtaskInput{
+		Title: in.Title, Assignee: in.Assignee, Status: in.Status, EstimatedHours: in.EstimatedHours, SpentHours: in.SpentHours,
+	})
+	return done("create_subtask", res, err)
+}
+
+type updateSubtaskInput struct {
+	Task           string   `json:"task" jsonschema:"Task id (123), #KB123 reference or task URL"`
+	SubtaskId      int      `json:"subtask_id" jsonschema:"Subtask id, from get_task's subtasks of this task"`
+	Title          string   `json:"title,omitempty" jsonschema:"New title (default: unchanged)"`
+	Assignee       string   `json:"assignee,omitempty" jsonschema:"me, a user id, name or username of a project member; nobody removes the assignee (default: unchanged)"`
+	Status         string   `json:"status,omitempty" jsonschema:"todo, in_progress or done (default: unchanged)"`
+	EstimatedHours *float64 `json:"estimated_hours,omitempty" jsonschema:"Estimated time in hours (default: unchanged)"`
+	SpentHours     *float64 `json:"spent_hours,omitempty" jsonschema:"Time spent in hours (default: unchanged)"`
+}
+
+func updateSubtaskTool() *mcp.Tool {
+	return &mcp.Tool{
+		Name:  "update_subtask",
+		Title: "Change a subtask of a Kanboard task",
+		Description: `Changes the given fields of a subtask of the task (e.g. marks it done); the others stay. ` +
+			subtaskResultText,
+		Annotations: changingIdempotent,
+	}
+}
+
+func (w *writeTools) updateSubtask(_ context.Context, _ *mcp.CallToolRequest, in updateSubtaskInput) (*mcp.CallToolResult, any, error) {
+	res, err := w.ed.UpdateSubtask(in.Task, in.SubtaskId, taskedit.SubtaskInput{
+		Title: in.Title, Assignee: in.Assignee, Status: in.Status, EstimatedHours: in.EstimatedHours, SpentHours: in.SpentHours,
+	})
+	return done("update_subtask", res, err)
+}
+
+type removeSubtaskInput struct {
+	Task      string `json:"task" jsonschema:"Task id (123), #KB123 reference or task URL"`
+	SubtaskId int    `json:"subtask_id" jsonschema:"Subtask id, from get_task's subtasks of this task"`
+}
+
+func removeSubtaskTool() *mcp.Tool {
+	return &mcp.Tool{
+		Name:  "remove_subtask",
+		Title: "Remove a subtask of a Kanboard task",
+		Description: `Removes a subtask of the task (an entry of get_task's subtasks). To finish one, use update_subtask with ` +
+			`status done instead. Returns the removed subtask: ` + strings.TrimPrefix(subtaskResultText, "Returns "),
+		Annotations: changing,
+	}
+}
+
+func (w *writeTools) removeSubtask(_ context.Context, _ *mcp.CallToolRequest, in removeSubtaskInput) (*mcp.CallToolResult, any, error) {
+	res, err := w.ed.RemoveSubtask(in.Task, in.SubtaskId)
+	return done("remove_subtask", res, err)
 }

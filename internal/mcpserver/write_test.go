@@ -14,8 +14,9 @@ import (
 )
 
 var writeToolNames = []string{
-	"add_comment", "add_external_link", "add_task_link", "assign_task", "close_task", "create_task", "move_task", "open_task",
-	"remove_external_link", "remove_task_link", "set_task_color", "update_comment", "upload_files",
+	"add_comment", "add_external_link", "add_task_link", "assign_task", "close_task", "create_subtask", "create_task", "move_task",
+	"open_task", "remove_external_link", "remove_subtask", "remove_task_link", "set_task_color", "update_comment",
+	"update_subtask", "upload_files",
 }
 
 func connectWritable(t *testing.T, signature string) (*mcp.ClientSession, *fakeKanboard, string) {
@@ -371,5 +372,80 @@ func TestAssignTaskRefusedBeforeAnyChange(t *testing.T) {
 				t.Errorf("nothing may change, but %v was called", calls)
 			}
 		})
+	}
+}
+
+func TestSubtasks(t *testing.T) {
+	session, fake, _ := connectWritable(t, "Claude")
+	res, text := call(t, session, "create_subtask", map[string]any{
+		"task": "#KB1", "title": " New ", "assignee": "ann", "status": "in progress", "estimated_hours": 1.5,
+	})
+	if res.IsError {
+		t.Fatal(text)
+	}
+	c := fake.wrote("createSubtask")
+	if len(c) != 1 || c[0]["task_id"] != 1.0 || c[0]["title"] != "New" || c[0]["user_id"] != 4.0 || c[0]["status"] != 1.0 ||
+		c[0]["time_estimated"] != 1.5 {
+		t.Errorf("createSubtask params: %v", c)
+	}
+	if !strings.HasPrefix(text, `{"task_id":1,"id":12,`) || !strings.Contains(text, `"status":"in_progress"`) {
+		t.Errorf("unexpected result: %s", text)
+	}
+
+	res, text = call(t, session, "update_subtask", map[string]any{"task": "1", "subtask_id": 11, "status": "done", "assignee": "me"})
+	if res.IsError {
+		t.Fatal(text)
+	}
+	u := fake.wrote("updateSubtask")
+	if len(u) != 1 || u[0]["id"] != 11.0 || u[0]["task_id"] != 1.0 || u[0]["status"] != 2.0 || u[0]["user_id"] != 9.0 {
+		t.Errorf("updateSubtask params: %v", u)
+	}
+	for _, unchanged := range []string{"title", "time_estimated", "time_spent"} {
+		if _, ok := u[0][unchanged]; ok {
+			t.Errorf("%v was not given, it must not be sent: %v", unchanged, u[0])
+		}
+	}
+
+	res, text = call(t, session, "update_subtask", map[string]any{"task": "1", "subtask_id": 12, "assignee": "nobody"})
+	if res.IsError {
+		t.Fatal(text)
+	}
+	if u := fake.wrote("updateSubtask"); len(u) != 2 || u[1]["user_id"] != 0.0 {
+		t.Errorf("assignee nobody: %v", u)
+	}
+
+	res, text = call(t, session, "remove_subtask", map[string]any{"task": "1", "subtask_id": 11})
+	if res.IsError {
+		t.Fatal(text)
+	}
+	if r := fake.wrote("removeSubtask"); len(r) != 1 || r[0]["subtask_id"] != 11.0 || !strings.Contains(text, `"title":"Write tests"`) {
+		t.Errorf("removeSubtask params %v, result %s", r, text)
+	}
+}
+
+func TestSubtasksRefused(t *testing.T) {
+	session, fake, _ := connectWritable(t, "Claude")
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		// a subtask of another task (or none) is never changed or removed
+		{"update_subtask", map[string]any{"task": "3", "subtask_id": 11, "status": "done"}, "task 3 has no subtask 11"},
+		{"remove_subtask", map[string]any{"task": "3", "subtask_id": 11}, "task 3 has no subtask 11"},
+		{"update_subtask", map[string]any{"task": "1", "subtask_id": 11}, "give at least one of"},
+		{"update_subtask", map[string]any{"task": "1", "subtask_id": 11, "status": "finished"}, "unknown subtask status"},
+		{"create_subtask", map[string]any{"task": "1", "title": "x", "assignee": "nope"}, "no project member matches"},
+		{"create_subtask", map[string]any{"task": "1", "title": "x", "spent_hours": -1}, "cannot be negative"},
+	} {
+		res, text := call(t, session, c.tool, c.args)
+		if !res.IsError || !strings.Contains(text, c.want) {
+			t.Errorf("%v %v: IsError=%v %q, want an error containing %q", c.tool, c.args, res.IsError, text, c.want)
+		}
+	}
+	for _, m := range []string{"createSubtask", "updateSubtask", "removeSubtask"} {
+		if fake.called(m) {
+			t.Errorf("%v must not be called for refused input", m)
+		}
 	}
 }

@@ -184,6 +184,16 @@ func (f *fakeKanboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "createComment":
 		result = "30"
+	case "getAllSubtasks":
+		result = "[]"
+		if param("task_id") == 1 {
+			result = `[{"id":11,"title":"Write tests","status":0,"task_id":1,"user_id":0,"time_estimated":2,"time_spent":0},` +
+				`{"id":12,"title":"New","status":1,"task_id":1,"user_id":4,"username":"ann","name":"Ann","time_estimated":0,"time_spent":0}]`
+		}
+	case "createSubtask":
+		result = "12"
+	case "updateSubtask", "removeSubtask":
+		result = "true"
 	case "updateComment":
 		result = "true"
 	case "getColumns":

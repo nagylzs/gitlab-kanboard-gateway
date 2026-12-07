@@ -369,6 +369,9 @@ claude mcp add kanboard -- /path/to/kanboard-mcp --writable --signature Claude /
 | `set_task_color`       | `color TASK COLOR`                             | change the color of a task                           |
 | `move_task`            | `move TASK [--column] [--swimlane] [--position]` | another column, swimlane or position              |
 | `close_task`, `open_task` | `close TASK`, `open TASK`                   | close or reopen                                      |
+| `create_subtask`       | (MCP only)                                     | add a subtask: title, assignee, status, hours        |
+| `update_subtask`       | (MCP only)                                     | change the given fields of a subtask (e.g. done)     |
+| `remove_subtask`       | (MCP only)                                     | remove a subtask of the task                         |
 
 * **Whose name.** Changes are made as the Kanboard user of the config file. With a personal access token
   that is the token's owner. With the `jsonrpc` application token, comments are written as
