@@ -137,8 +137,9 @@ func (t *tools) getTask(_ context.Context, _ *mcp.CallToolRequest, in getTaskInp
 	dumper := taskdump.NewDumper(t.cfg, taskdump.Options{Fields: in.Fields, MaxComments: in.MaxComments})
 	entries := make([]json.RawMessage, 0, len(ids))
 	var errs []error
-	for _, id := range ids {
-		entry, err := t.dumpOne(dumper, id, in.Fields)
+	for i, r := range dumper.DumpMany(ids, dumpWorkers) {
+		id := ids[i]
+		entry, err := dumpEntry(r, in.Fields)
 		if err != nil {
 			errs = append(errs, err)
 			entry, _ = taskdump.MarshalJSON(struct {
@@ -154,12 +155,14 @@ func (t *tools) getTask(_ context.Context, _ *mcp.CallToolRequest, in getTaskInp
 	return textResult(entries)
 }
 
-func (t *tools) dumpOne(dumper *taskdump.Dumper, id int, fields []string) (json.RawMessage, error) {
-	doc, err := dumper.Dump(id)
-	if err != nil {
-		return nil, accessHint(err)
+// dumpWorkers is how many tasks of one get_task call are fetched at the same time.
+const dumpWorkers = 8
+
+func dumpEntry(r taskdump.DumpResult, fields []string) (json.RawMessage, error) {
+	if r.Err != nil {
+		return nil, accessHint(r.Err)
 	}
-	return taskdump.SelectFields(doc, fields)
+	return taskdump.SelectFields(r.Doc, fields)
 }
 
 // --- search_tasks ---

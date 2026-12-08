@@ -120,8 +120,10 @@ Supporting packages:
   `jsonrpc` token skips it.
 - **`internal/taskdump`** – builds the `kanboard-task` output. `model.go` is the JSON schema (also documented
   in the binary's `--info` text; keep the two in sync), `dump.go` does the ~12 read calls per task, resolves
-  ids to names (users cached per `Dumper`; when `getUser` is forbidden, display names come from
-  `getProjectUsers`), converts unix timestamps to RFC3339 and optionally downloads
+  ids to names (users, projects, columns, swimlanes and categories cached per `Dumper`; when `getUser` is
+  forbidden, display names come from `getProjectUsers`); `DumpMany` dumps several tasks 8 at a time (the
+  `Dumper` is safe for concurrent use: `d.mu` guards the user/group caches, `lookup` the others; the calls of
+  one task stay sequential), converts unix timestamps to RFC3339 and optionally downloads
   attachments to `<dir>/<taskId>/<fileId>-<name>` (`download.go`: `SaveAttachment`, shared with
   `download_attachments`; it sanitizes the uploader-chosen name for Windows and Unix and writes through an
   `os.Root`, so neither the name nor a symlink/junction can escape `<dir>`). A failing `getTask` is fatal; any other failed call is

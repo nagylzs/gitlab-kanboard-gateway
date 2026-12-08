@@ -322,8 +322,8 @@ func main() {
 
 	docs := make([]*taskdump.TaskDocument, 0, len(ids))
 	exit := exitOk
-	for _, id := range ids {
-		doc, err := dumper.Dump(id)
+	for _, r := range dumper.DumpMany(ids, 8) {
+		doc, err := r.Doc, r.Err
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			var nf taskdump.ErrNotFound

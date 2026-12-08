@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/nagylzs/gitlab-kanboard-gateway/internal/config"
@@ -24,10 +25,19 @@ type Options struct {
 	MaxComments int
 }
 
-// Dumper caches lookups (users, columns, ...) across multiple tasks.
+// Dumper caches lookups (users, projects, columns, ...) across multiple tasks. Its
+// methods are safe for concurrent use; DumpMany dumps several tasks at once.
 type Dumper struct {
-	cfg   config.KanboardConfig
-	opts  Options
+	cfg  config.KanboardConfig
+	opts Options
+
+	projects   lookup[kanboard.KbResponseProject]
+	columns    lookup[kanboard.KbResponseColumn]
+	swimlanes  lookup[kanboard.KbResponseSwimlane]
+	categories lookup[kanboard.KbResponseCategory]
+
+	// mu guards the fields below.
+	mu    sync.Mutex
 	users map[int]*UserRef
 	// getUser is admin-only. Once it was refused, users are looked up among the
 	// members of the task's project instead (cached per project).
@@ -48,6 +58,71 @@ type projectUsers struct {
 func NewDumper(cfg config.KanboardConfig, opts Options) *Dumper {
 	return &Dumper{cfg: cfg, opts: opts, users: make(map[int]*UserRef), projectUsers: make(map[int]projectUsers),
 		groups: make(map[int]*NamedRef)}
+}
+
+// lookup caches one Kanboard object per id. Concurrent callers asking for the same
+// id wait for a single fetch; its error is cached too, for the Dumper's lifetime.
+type lookup[T any] struct {
+	mu sync.Mutex
+	m  map[int]*lookupEntry[T]
+}
+
+type lookupEntry[T any] struct {
+	once sync.Once
+	v    *T
+	err  error
+}
+
+func (l *lookup[T]) get(id int, fetch func() (*T, error)) (*T, error) {
+	l.mu.Lock()
+	if l.m == nil {
+		l.m = make(map[int]*lookupEntry[T])
+	}
+	e, ok := l.m[id]
+	if !ok {
+		e = &lookupEntry[T]{}
+		l.m[id] = e
+	}
+	l.mu.Unlock()
+	e.once.Do(func() { e.v, e.err = fetch() })
+	return e.v, e.err
+}
+
+// DumpResult is the outcome of one task of DumpMany: Doc, or Err as returned by Dump.
+type DumpResult struct {
+	Doc *TaskDocument
+	Err error
+}
+
+// DumpMany dumps the tasks with at most workers of them fetched at the same time
+// (the calls of one task still run one after another). The results are in the
+// order of ids; an id given more than once is fetched once.
+func (d *Dumper) DumpMany(ids []int, workers int) []DumpResult {
+	byId := make(map[int]*DumpResult, len(ids))
+	var (
+		wg  sync.WaitGroup
+		sem = make(chan struct{}, max(workers, 1))
+	)
+	for _, id := range ids {
+		if _, ok := byId[id]; ok {
+			continue
+		}
+		r := &DumpResult{}
+		byId[id] = r
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			r.Doc, r.Err = d.Dump(id)
+		}()
+	}
+	wg.Wait()
+	res := make([]DumpResult, len(ids))
+	for i, id := range ids {
+		res[i] = *byId[id]
+	}
+	return res
 }
 
 // ErrNotFound is returned by Dump when the task id does not exist.
@@ -121,7 +196,9 @@ func (d *Dumper) Dump(taskId int) (*TaskDocument, error) {
 
 	// --- reference lookups ---
 	if d.want("project") {
-		if project, err := kanboard.GetProjectById(d.cfg, task.ProjectId); err != nil {
+		if project, err := d.projects.get(task.ProjectId, func() (*kanboard.KbResponseProject, error) {
+			return kanboard.GetProjectById(d.cfg, task.ProjectId)
+		}); err != nil {
 			warn("getProjectById", err)
 		} else if project != nil {
 			doc.Project = ProjectRef{
@@ -133,21 +210,27 @@ func (d *Dumper) Dump(taskId int) (*TaskDocument, error) {
 		}
 	}
 	if d.want("column") {
-		if col, err := kanboard.GetColumn(d.cfg, task.ColumnId); err != nil {
+		if col, err := d.columns.get(task.ColumnId, func() (*kanboard.KbResponseColumn, error) {
+			return kanboard.GetColumn(d.cfg, task.ColumnId)
+		}); err != nil {
 			warn("getColumn", err)
 		} else if col != nil {
 			doc.Column = &NamedRef{Id: int(col.Id), Name: col.Title}
 		}
 	}
 	if task.SwimlaneId != 0 && d.want("swimlane") {
-		if sw, err := kanboard.GetSwimlane(d.cfg, task.SwimlaneId); err != nil {
+		if sw, err := d.swimlanes.get(task.SwimlaneId, func() (*kanboard.KbResponseSwimlane, error) {
+			return kanboard.GetSwimlane(d.cfg, task.SwimlaneId)
+		}); err != nil {
 			warn("getSwimlane", err)
 		} else if sw != nil {
 			doc.Swimlane = &NamedRef{Id: int(sw.Id), Name: sw.Name}
 		}
 	}
 	if task.CategoryId != 0 && d.want("category") {
-		if cat, err := kanboard.GetCategory(d.cfg, task.CategoryId); err != nil {
+		if cat, err := d.categories.get(task.CategoryId, func() (*kanboard.KbResponseCategory, error) {
+			return kanboard.GetCategory(d.cfg, task.CategoryId)
+		}); err != nil {
 			warn("getCategory", err)
 		} else if cat != nil {
 			doc.Category = &NamedRef{Id: int(cat.Id), Name: cat.Name}
@@ -308,11 +391,14 @@ func (d *Dumper) download(taskId int, f kanboard.KbResponseTaskFile, att *Attach
 	slog.Info("downloaded attachment", "task_id", taskId, "file_id", f.Id, "path", saved.Path, "bytes", saved.Size)
 }
 
-// user resolves a user id via the API (cached). Id 0 means "nobody".
+// user resolves a user id via the API (cached). Id 0 means "nobody". Misses are
+// looked up under d.mu: few distinct users, and getUserForbidden is decided once.
 func (d *Dumper) user(id int, projectId int, warn func(string, error)) *UserRef {
 	if id == 0 {
 		return nil
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if u, ok := d.users[id]; ok {
 		return u
 	}
@@ -358,6 +444,8 @@ func (d *Dumper) user(id int, projectId int, warn func(string, error)) *UserRef 
 // group resolves the id of a Group_assign group to its name (cached). getGroup is
 // admin-only, so a non-admin personal token gets only the id.
 func (d *Dumper) group(id int, warn func(string, error)) *NamedRef {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if g, ok := d.groups[id]; ok {
 		return g
 	}
@@ -388,14 +476,19 @@ var errGroupNameForbidden = errors.New("only the group id is known, looking up a
 // otherAssignees returns the "Other Assignees" of a task, which needs the
 // Group_assign plugin 1.8.4 or newer on the server.
 func (d *Dumper) otherAssignees(taskId int, warn func(string, error)) []UserRef {
-	if d.noTaskGroupAssignFn {
+	d.mu.Lock()
+	missing := d.noTaskGroupAssignFn
+	d.mu.Unlock()
+	if missing {
 		warn("other_assignees", errNoTaskGroupAssign)
 		return nil
 	}
 	ga, err := kanboard.GetTaskGroupAssign(d.cfg, taskId)
 	switch {
 	case kanboard.IsMethodNotFound(err):
+		d.mu.Lock()
 		d.noTaskGroupAssignFn = true
+		d.mu.Unlock()
 		warn("other_assignees", errNoTaskGroupAssign)
 		return nil
 	case err != nil:

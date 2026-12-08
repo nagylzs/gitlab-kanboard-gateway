@@ -621,3 +621,35 @@ func TestGetTaskGroupAssignOldPlugin(t *testing.T) {
 		t.Errorf("want a warning about the plugin version, got %v", doc.Warnings)
 	}
 }
+
+// The tasks of one call are fetched in parallel, but come back in the requested
+// order; the project (shared by all) and a repeated task are fetched once.
+func TestGetTaskManyKeepsOrderAndCaches(t *testing.T) {
+	session, fake := connect(t)
+	res, text := call(t, session, "get_task", map[string]any{
+		"tasks": []string{"40", "1", "2", "3", "#KB1"}, "fields": []string{"title", "project"},
+	})
+	if res.IsError {
+		t.Fatal(text)
+	}
+	var docs []struct {
+		Id    int    `json:"id"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(text), &docs); err != nil {
+		t.Fatal(err)
+	}
+	var ids []int
+	for _, d := range docs {
+		ids = append(ids, d.Id)
+	}
+	if !slices.Equal(ids, []int{40, 1, 2, 3, 1}) || docs[2].Error == "" {
+		t.Errorf("unexpected output: %s", text)
+	}
+	if n := fake.count("getProjectById"); n != 1 {
+		t.Errorf("getProjectById called %v times, want 1", n)
+	}
+	if n := fake.count("getTask"); n != 4 {
+		t.Errorf("getTask called %v times, want 4 (task 1 only once)", n)
+	}
+}

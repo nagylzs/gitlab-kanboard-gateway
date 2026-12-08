@@ -2,6 +2,7 @@ package kanboard
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,22 @@ func IsMethodNotFound(err error) bool {
 	return errors.As(err, &rpcErr) && rpcErr.Code == -32601
 }
 
+// httpClient is shared by all calls, so that they reuse the server's connections.
+// The default transport keeps only 2 idle connections per host, too few for the
+// parallel calls of search_tasks and get_task.
+var httpClient = &http.Client{
+	Transport: func() http.RoundTripper {
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.MaxIdleConnsPerHost = 16
+		return t
+	}(),
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		slog.Warn("Redirected",
+			"from", via[len(via)-1].URL.String(), "to", req.URL.String(), "method", req.Method)
+		return nil // Allows seeing if it drops the body
+	},
+}
+
 func WebClientRpcCall[REQ any, RESP any](kbCfg config.KanboardConfig, req REQ, resp *RESP) error {
 	// Connect to server
 	data, err := json.Marshal(req)
@@ -50,18 +67,13 @@ func WebClientRpcCall[REQ any, RESP any](kbCfg config.KanboardConfig, req REQ, r
 		return err
 	}
 
-	// https://docs.kanboard.org/v1/api/authentication/
-	client := &http.Client{
-		// Large requests (createTaskFile) get an extra second per 256 KiB.
-		Timeout: time.Second*10 + time.Duration(len(data)/(256*1024))*time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			slog.Warn("Redirected",
-				"from", via[len(via)-1].URL.String(), "to", req.URL.String(), "method", req.Method)
-			return nil // Allows seeing if it drops the body
-		},
-	}
+	// Large requests (createTaskFile) get an extra second per 256 KiB.
+	ctx, cancel := context.WithTimeout(context.Background(),
+		time.Second*10+time.Duration(len(data)/(256*1024))*time.Second)
+	defer cancel()
 
-	httpReq, err := http.NewRequest("POST", kbCfg.ApiUrl, bytes.NewReader(data))
+	// https://docs.kanboard.org/v1/api/authentication/
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", kbCfg.ApiUrl, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
@@ -71,7 +83,7 @@ func WebClientRpcCall[REQ any, RESP any](kbCfg config.KanboardConfig, req REQ, r
 		httpReq.Header.Set(config.ActorHeader, kbCfg.Actor)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	response, err := client.Do(httpReq)
+	response, err := httpClient.Do(httpReq)
 	if err != nil {
 		return err
 	}
