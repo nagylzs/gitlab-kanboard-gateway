@@ -615,6 +615,12 @@ SEARCH (--search QUERY)
   personal token). Without a status: filter both open and closed tasks are returned.
   With the Group_assign plugin, allassignees:<username> also finds the tasks where
   the user is one of the other assignees or a member of the assigned group.
+  With the NegatedFilters plugin (https://github.com/nagylzs/NegatedFilters),
+  not_column:, not_assignee:, not_category:, not_tag:, not_swimlane: and
+  not_allassignees: (with Group_assign) find exactly the tasks that the filter
+  without not_ does not find (assignee:me not_column:"Done"). A repeated not_
+  filter means none of the values (not_column:"Done" not_column:"Testing": in
+  neither column); a repeated positive filter means any of them.
 
   query, projects_searched
   total, truncated              total counts every hit; tasks is cut to --limit

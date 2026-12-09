@@ -210,6 +210,14 @@ warning says so). For a non-administrator the group has only its id, because loo
 filter of the plugin) also finds the tasks where the user is one of the other assignees or a member of the
 assigned group.
 
+With the [NegatedFilters](https://github.com/nagylzs/NegatedFilters) plugin on the Kanboard server, searches
+can also exclude: `not_column:`, `not_assignee:`, `not_category:`, `not_tag:`, `not_swimlane:` and, with
+Group_assign, `not_allassignees:` find exactly the tasks that the filter without `not_` does not find, with the
+same values (`assignee:me not_column:"Done"`). A repeated `not_` filter means none of the values
+(`not_column:"Done" not_column:"Testing"`: in neither column), while a repeated positive filter means any of
+them. The `search_tasks` tool description and `kanboard-task --info` mention them too; without the plugin such
+a filter is searched as plain text.
+
 ```bash
 kanboard-task -c config.yml 13670                    # one task -> JSON object
 kanboard-task -c config.yml 13670 13671              # several tasks -> JSON array

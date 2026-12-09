@@ -192,7 +192,12 @@ func searchTasksTool() *mcp.Tool {
 			`can be combined with spaces. Without a status: filter both open and closed tasks match. ` +
 			`"me" (assignee:me) is the Kanboard user of this server and works only if it logs in with a personal token. ` +
 			`If the server has the Group_assign plugin, allassignees:<username> also finds the tasks where the user is one of the ` +
-			`other assignees or a member of the assigned group (part of a username or name matches too).`,
+			`other assignees or a member of the assigned group (part of a username or name matches too). ` +
+			`If the server has the NegatedFilters plugin (https://github.com/nagylzs/NegatedFilters), not_column:, not_assignee:, ` +
+			`not_category:, not_tag:, not_swimlane: and not_allassignees: (with Group_assign) find exactly the tasks that the ` +
+			`filter without not_ does not find, with the same values (e.g. assignee:me not_column:"Done"). A repeated not_ filter ` +
+			`means none of the values (not_column:"Done" not_column:"Testing": in neither column), while a repeated positive ` +
+			`filter means any of them. Without the plugin a not_ filter is searched as plain text and finds (almost) nothing.`,
 		InputSchema: schema,
 		Annotations: readOnly,
 	}
